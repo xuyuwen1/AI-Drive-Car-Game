@@ -164,11 +164,19 @@ try {
     game.toggleAutopilot();
     if (game.autopilot) throw new Error('AI 代驾关闭失败');
 
-    // 4. 清空训练网络后,应回退到内置“出厂 AI”
-    localStorage.setItem('ai-car-train-net', '');
+    // 4. 训练模式只跑了 1 代的弱网络(fitness 远低于满分 6000)不应被采用,
+    //    代驾应自动回退到内置“出厂 AI”
     game.toggleAutopilot();
     if (!game.autopilot || !game.aiNet) throw new Error('未回退到出厂 AI');
     game.toggleAutopilot();
+
+    // 5. 伪造一个“训练满分”的网络,应优先于出厂 AI 被采用(择优加载)
+    const perfect = { net: game.aiNet.toJSON(), fitness: CONFIG.TRAIN_GEN_MAX_TIME * CONFIG.TRAIN_SPEED };
+    localStorage.setItem('ai-car-train-net', JSON.stringify(perfect));
+    game.toggleAutopilot();
+    if (!game.autopilot) throw new Error('满分训练网络未被采用');
+    game.toggleAutopilot();
+    localStorage.setItem('ai-car-train-net', '');  // 恢复,不影响其他断言
 
     // 5. 代驾画面(含传感器射线)绘制不报错
     game.draw(ctx);

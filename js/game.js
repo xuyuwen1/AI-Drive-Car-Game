@@ -27,16 +27,27 @@ class Game {
     this.notice = null;     // 短暂提示消息 { text, t }
   }
 
-  // 加载可用网络:优先训练模式保存的,其次内置“出厂 AI”
+  // 加载可用网络:训练模式保存的与内置“出厂 AI”择优。
+  // 训练网络必须练到训练环境满分(单代 40 秒 × 150px/s = 6000px)才启用,
+  // 否则只训练了几代的弱网络会毁掉代驾体验(用户反馈过“只会走中间车道”)
+  // 返回 { nn, source: 'trained' | 'preset' },无可用网络返回 null
   loadBestNet() {
     const saved = loadStr('ai-car-train-net');
     if (saved) {
       try {
-        const nn = NeuralNetwork.fromJSON(JSON.parse(saved));
-        if (nn.sizes.join('-') === '7-12-2') return nn;
+        const obj = JSON.parse(saved);
+        const net = obj.net || obj;          // 新格式 {net, fitness} / 旧格式直接是网络
+        const fitness = obj.net ? obj.fitness : 0;
+        const nn = NeuralNetwork.fromJSON(net);
+        const perfect = CONFIG.TRAIN_GEN_MAX_TIME * CONFIG.TRAIN_SPEED;
+        if (nn.sizes.join('-') === '7-12-2' && fitness >= perfect) {
+          return { nn, source: 'trained' };
+        }
       } catch (e) { /* 损坏的数据忽略,回退到出厂 AI */ }
     }
-    if (typeof PRESET_NET !== 'undefined') return NeuralNetwork.fromJSON(PRESET_NET);
+    if (typeof PRESET_NET !== 'undefined') {
+      return { nn: NeuralNetwork.fromJSON(PRESET_NET), source: 'preset' };
+    }
     return null;
   }
 
@@ -48,13 +59,17 @@ class Game {
       this.notice = { text: '已切回手动驾驶', t: 1.5 };
       return;
     }
-    this.aiNet = this.loadBestNet();
-    if (!this.aiNet) {
+    const best = this.loadBestNet();
+    if (!best) {
       this.notice = { text: '没有可用的 AI 网络,请先在训练模式训练', t: 2.5 };
       return;
     }
+    this.aiNet = best.nn;
     this.autopilot = true;
-    this.notice = { text: 'AI 代驾已开启(再按 T 切回)', t: 1.5 };
+    this.notice = {
+      text: best.source === 'trained' ? 'AI 代驾已开启 · 使用你训练的网络' : 'AI 代驾已开启 · 出厂 AI(再按 T 切回)',
+      t: 1.8,
+    };
   }
 
   // 开始新游戏(菜单/结算界面按钮调用)
@@ -110,14 +125,22 @@ class Game {
       if (this.notice.t <= 0) this.notice = null;
     }
     if (this.autopilot && this.aiNet) {
-      // AI 代驾:感知(5 条射线)→ 神经网络决策 → 连续转向;油门保持巡航
-      const inputs = buildCarInputs(
-        senseEnemies(this.player, this.enemies),
-        this.player.speed,
-        this.player.x
-      );
+      // AI 代驾:感知(5 条射线)→ 神经网络决策转向;
+      // 速度输入固定传巡航值(训练环境的速度分布),转向与速度职责分离
+      const rays = senseEnemies(this.player, this.enemies);
+      const inputs = buildCarInputs(rays, CONFIG.PLAYER_DEFAULT_SPEED, this.player.x);
       const out = this.aiNet.forward(inputs);
       this.player.update(dt, Input, out[0]);
+
+      // 规则控速(转向靠网络,速度靠简单规则,职责清晰):
+      // 正前方有车 → 减速跟随;前方空旷 → 加速超车
+      const front = rays[2];  // 中心射线:0 = 贴脸,1 = 无车
+      const targetSpeed = lerp(
+        CONFIG.AI_MIN_SPEED, CONFIG.AI_MAX_SPEED,
+        (clamp(front, CONFIG.AI_BRAKE_RAY, CONFIG.AI_FULL_RAY) - CONFIG.AI_BRAKE_RAY) /
+        (CONFIG.AI_FULL_RAY - CONFIG.AI_BRAKE_RAY)
+      );
+      this.player.speed = lerp(this.player.speed, targetSpeed, 1 - Math.exp(-2.5 * dt));
     } else {
       this.player.update(dt, Input);
     }

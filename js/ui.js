@@ -25,14 +25,14 @@ const UI = {
 
   // 导出当前 AI 网络为 JSON 文件(Python 离线训练的网络也是这个格式,互通)
   exportNet() {
-    const net = game.loadBestNet();
+    const best = game.loadBestNet();
     const btn = document.getElementById('btn-export');
-    if (!net) {
+    if (!best) {
       btn.textContent = '暂无网络 ✗';
       setTimeout(() => { btn.textContent = '导出 AI 网络'; }, 1800);
       return;
     }
-    const blob = new Blob([JSON.stringify(net.toJSON())], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(best.nn.toJSON())], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'best_net.json';

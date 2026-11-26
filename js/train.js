@@ -49,8 +49,9 @@ class TrainMode {
     const { best, mean } = this.pop.stats();
     this.histBest.push(best);
     this.histMean.push(mean);
-    // 保存当前最佳网络,代驾模式直接读取
-    saveStr('ai-car-train-net', JSON.stringify(this.pop.bestMember().nn.toJSON()));
+    // 保存当前最佳网络(连同它的适应度一起存,代驾模式会与出厂 AI 择优)
+    const champ = this.pop.bestMember();
+    saveStr('ai-car-train-net', JSON.stringify({ net: champ.nn.toJSON(), fitness: champ.fitness }));
     this.pop.evolve();
     this.startGeneration();
   }
